@@ -1,0 +1,23 @@
+# dependencies (npm install recreates them)
+node_modules/
+
+# build output
+release/
+dist/
+dist-electron/
+out/
+*.exe
+*.dmg
+*.blockmap
+*.zip
+
+# logs / local files
+*.log
+npm-debug.log*
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
