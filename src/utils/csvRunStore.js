@@ -8,11 +8,16 @@ export const csvRunsAvailable = () => !!api()
 const noop = async () => null
 const call = (name) => (...args) => (api() ? api()[name](...args) : noop())
 
-export const saveRunMeta     = call('saveMeta')
+// Every progress save also tells the app right away (no polling): History
+// listens for these and updates that run's count / bar / status instantly.
+const emit = (name, detail) => { try { window.dispatchEvent(new CustomEvent(name, { detail })) } catch { /* ignore */ } }
+export const saveRunMeta     = (id, meta) => { const p = call('saveMeta')(id, meta); emit('apm-csv-run-updated', { id, meta }); return p }
 export const saveRunInput    = call('saveInput')
 export const resetRunResults = call('resetResults')
 export const loadRun         = call('load')
-export const deleteRun       = call('remove')
+// a name of your own for a run, shown in History (empty = back to the default)
+export const renameRun       = (id, name) => { const p = call('rename')(id, name); emit('apm-csv-run-renamed', { id, name: String(name || '').trim() }); return p }
+export const deleteRun       = (id) => { const p = call('remove')(id); emit('apm-csv-run-removed', { id }); return p }
 export const listRuns        = async (requestId) => (api() ? api().list(requestId) : [])
 
 // What goes to disk per row is kept small, so reopening a run after a

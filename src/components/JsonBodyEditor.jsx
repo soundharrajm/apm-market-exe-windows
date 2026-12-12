@@ -8,6 +8,7 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirro
 import { json as jsonLanguage } from '@codemirror/lang-json'
 import { syntaxHighlighting, HighlightStyle, bracketMatching, foldGutter, codeFolding, indentOnInput } from '@codemirror/language'
 import { searchKeymap, highlightSelectionMatches } from '@codemirror/search'
+import { findPanel } from '../utils/cmFindPanel.js'
 import { tags as t } from '@lezer/highlight'
 import { Box, Flex, Button, Input, Text, Popover, PopoverTrigger, PopoverContent, PopoverBody, PopoverArrow, Tooltip } from '@chakra-ui/react'
 import { C } from '../constants.jsx'
@@ -325,6 +326,7 @@ const CodeBody = forwardRef(function CodeBody({ value, onText, json, wrap, place
           keymap.of([indentWithTab, ...defaultKeymap, ...historyKeymap, ...searchKeymap]),
           editorTheme,
           EditorView.contentAttributes.of({ 'aria-label': 'Request body', spellcheck: 'false' }),
+          findPanel(),   // Ctrl+F: the app's own find bar
           c.lang.of(json ? jsonLanguage() : []),
           c.wrap.of(wrap ? EditorView.lineWrapping : []),
           c.vars.of(variableMarks(getVarState)),

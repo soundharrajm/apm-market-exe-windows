@@ -8,6 +8,7 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirro
 import { json as jsonLanguage } from '@codemirror/lang-json'
 import { syntaxHighlighting, defaultHighlightStyle, bracketMatching, foldGutter, codeFolding, indentOnInput } from '@codemirror/language'
 import { searchKeymap, highlightSelectionMatches } from '@codemirror/search'
+import { findPanel } from '../utils/cmFindPanel.js'
 import { Box, Flex, Text, Button, Select, Checkbox, useToast } from '@chakra-ui/react'
 import { C } from '../constants.jsx'
 import { checkJson, formatTree, repairJson } from '../utils/jsonCheck.js'
@@ -98,6 +99,7 @@ function JsonEditor({ value, onChange, result, editorRef }) {
           keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
           cmPlaceholder('Paste or type JSON here…'),
           marksField, editorTheme, EditorView.lineWrapping,
+          findPanel(),   // Ctrl+F: the app's own find bar
           EditorView.updateListener.of(u => { if (u.docChanged) onChangeRef.current(u.state.doc.toString()) }),
         ],
       }),

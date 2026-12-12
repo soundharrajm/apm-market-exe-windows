@@ -1465,6 +1465,10 @@ export default function App() {
           onKeepDaysChange={setKeepDays}
           requestExists={reqId => !!findReqById(reqId)}   // only for the "will be restored" note
           onOpenCsvRun={openSavedCsvRun}
+          onRenameHistory={(entry, name) => setHistory(hs => hs.map(x => (
+            x === entry || (x.ts && x.ts === entry.ts && x.reqId === entry.reqId && x.url === entry.url)
+              ? (name ? { ...x, name } : (({ name: _n, ...rest }) => rest)(x))
+              : x)))}
         />
       )}
 

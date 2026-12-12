@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect, useLayoutEffect } from 'react'
 import { Box, Input, Button } from '@chakra-ui/react'
 import { C } from '../constants.jsx'
 import { lookupVar, isCurlCommand } from '../utils/helpers.js'
@@ -7,6 +7,29 @@ export default function SmartUrlBar({ value, onChange, onPasteUrl, onSend, envVa
   const [popover, setPopover] = useState(null)
   const [popVal,  setPopVal]  = useState('')
   const inputRef = useRef(null)
+  // The coloured layer over the text box must scroll sideways with it, or a
+  // long URL can't be seen / edited past the box's width. It follows the
+  // input's own scroll position after every change, key, click and scroll.
+  const layerRef = useRef(null)
+  const syncScroll = () => {
+    const inp = inputRef.current, layer = layerRef.current
+    if (inp && layer) layer.style.transform = `translateX(${-inp.scrollLeft}px)`
+  }
+  useLayoutEffect(syncScroll)   // after every render (value changed, chips redrawn)
+  useEffect(() => {
+    const inp = inputRef.current
+    if (!inp) return
+    const later = () => requestAnimationFrame(syncScroll)
+    const evs = ['scroll', 'keydown', 'keyup', 'input', 'select', 'click', 'mouseup', 'mousemove', 'focus', 'blur']
+    evs.forEach(ev => inp.addEventListener(ev, later))
+    document.addEventListener('selectionchange', later)
+    window.addEventListener('resize', later)
+    return () => {
+      evs.forEach(ev => inp.removeEventListener(ev, later))
+      document.removeEventListener('selectionchange', later)
+      window.removeEventListener('resize', later)
+    }
+  }, [])
 
   // {{base-url}}, {{api.key}} etc. -- same variable syntax the resolver accepts
   const VAR_RE = /\{\{\s*([^{}]+?)\s*\}\}/g
@@ -115,7 +138,7 @@ export default function SmartUrlBar({ value, onChange, onPasteUrl, onSend, envVa
       {varNames.length > 0 && (
         <Box
           position="absolute"
-          top={0} left={0} right={0} bottom={0}
+          top="1.5px" left="1.5px" right="1.5px" bottom="1.5px"
           padding={PADDING}
           fontSize={`${FONT}px`}
           fontFamily={FAMILY}
@@ -125,8 +148,11 @@ export default function SmartUrlBar({ value, onChange, onPasteUrl, onSend, envVa
           zIndex={3}
           overflow="hidden"
           whiteSpace="pre"
-          borderRadius="8px"
+          borderRadius="7px"
         >
+          {/* clip to the text area (like the input), and move with its scroll */}
+          <Box flex={1} minW={0} overflow="hidden" h="100%" display="flex" alignItems="center">
+          <Box ref={layerRef} as="span" whiteSpace="pre" display="inline-block" willChange="transform">
           {buildParts().map((p, i) => {
             if (p.t === 'txt') return (
               <Box as="span" key={i} color="#1a1a2e" whiteSpace="pre">{p.v}</Box>
@@ -140,17 +166,18 @@ export default function SmartUrlBar({ value, onChange, onPasteUrl, onSend, envVa
                 cursor="pointer"
                 color={resolved ? C.green : C.red}
                 bg={resolved ? 'rgba(22,163,74,0.08)' : 'rgba(220,38,38,0.07)'}
-                border={`1px solid ${resolved ? 'rgba(22,163,74,0.25)' : 'rgba(220,38,38,0.2)'}`}
+                boxShadow={`inset 0 0 0 1px ${resolved ? 'rgba(22,163,74,0.30)' : 'rgba(220,38,38,0.28)'}`}
                 borderRadius="3px"
-                px="3px"
-                fontWeight={700}
-                fontSize="12px"
-                lineHeight="1.4"
+                fontWeight={600}
+                fontSize={`${FONT}px`}
+                whiteSpace="pre"
               >
                 {'{{' + p.name + '}}'}
               </Box>
             )
           })}
+          </Box>
+          </Box>
         </Box>
       )}
 

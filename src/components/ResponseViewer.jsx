@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef, memo, lazy, Suspense } from 'react'
-import { Box, Flex, Text, Input, InputGroup, InputRightElement, Button, IconButton, Spinner, useToast, Popover, PopoverTrigger, PopoverContent, PopoverBody, PopoverArrow } from '@chakra-ui/react'
+import { Box, Flex, Text, Input, InputGroup, InputLeftElement, InputRightElement, Button, IconButton, Spinner, useToast, Popover, PopoverTrigger, PopoverContent, PopoverBody, PopoverArrow } from '@chakra-ui/react'
 import { C, SC } from '../constants.jsx'
 import { MAX_RESPONSE_CHARS, downloadFile, downloadTempFile, loadFullBodyFromTempFile } from '../utils/helpers.js'
 import JsonTreeView from './JsonTreeView.jsx'
@@ -224,6 +224,20 @@ function ResponseViewer({ response, loading, elapsed }) {
   const [searchTerm, setSearchTerm] = useState('')
   const [debouncedSearchTerm, setDebouncedSearchTerm] = useState('')
   const [currentMatchIndex, setCurrentMatchIndex] = useState(0)
+  // Ctrl/Cmd+F jumps to this find box when you're not typing in an editor
+  // (the body editor has its own find bar) and this response is on screen
+  const findInputRef = useRef(null)
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'f') return
+      const inp = findInputRef.current
+      if (!inp || inp.offsetParent === null) return
+      if (document.activeElement?.closest?.('.cm-editor, [role="dialog"]')) return
+      e.preventDefault(); inp.focus(); inp.select()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   // Which ~3MB slice of a TRUNCATED response's full body is currently
   // being viewed in-app, as an alternative to only ever downloading the
   // rest as a file. Paging through PLAIN TEXT is safe regardless of how
@@ -790,30 +804,37 @@ function ResponseViewer({ response, loading, elapsed }) {
                 </PopoverBody>
               </PopoverContent>
             </Popover>
-            <InputGroup w="220px" size="xs" ml={2}>
+            <InputGroup w="300px" size="sm" ml={2}>
+              <InputLeftElement h="30px" w="28px" pointerEvents="none" color="#94a3b8" fontSize="14px">⌕</InputLeftElement>
               <Input
+                ref={findInputRef}
                 value={searchTerm}
                 onChange={e => setSearchTerm(e.target.value)}
-                placeholder="🔍 Find in response..."
-                borderWidth="1px" borderColor={C.border} color="#1a1a2e"
+                onKeyDown={e => {
+                  if (e.key === 'Enter' && matchCount > 0) { e.preventDefault(); goToMatch(e.shiftKey ? -1 : 1) }
+                  else if (e.key === 'Escape') { e.preventDefault(); setSearchTerm(''); e.currentTarget.blur() }
+                }}
+                placeholder="Find in response  (Ctrl+F)"
+                h="30px" pl="28px" pr={debouncedSearchTerm ? '96px' : '10px'} fontSize="12.5px" fontFamily={C.mono}
+                borderWidth="1px" borderColor={debouncedSearchTerm && matchCount === 0 ? 'rgba(220,38,38,0.55)' : '#D8DAE8'}
+                borderRadius="6px" bg="#fff" color="#1a1a2e"
+                _focus={{ borderColor: C.pu, boxShadow: '0 0 0 3px rgba(124,106,247,0.15)' }}
+                aria-label="Find in response"
               />
               {searchTerm && (
-                <InputRightElement h="100%" w="24px">
-                  <IconButton
-                    aria-label="Clear search"
-                    icon={<span>✕</span>}
-                    onClick={() => setSearchTerm('')}
-                    size="xs" variant="ghost" color="#94a3b8"
-                    minW="20px" h="20px"
-                  />
+                <InputRightElement h="30px" w="auto" pr={1} gap={1}>
+                  {debouncedSearchTerm && (
+                    <Text fontSize="11px" color={matchCount > 0 ? '#64748b' : C.red} whiteSpace="nowrap" aria-live="polite">
+                      {matchCount > 0 ? `${currentMatchIndex + 1} of ${matchCount.toLocaleString()}${matchCountIsCapped ? '+' : ''}` : 'No results'}
+                    </Text>
+                  )}
+                  <IconButton aria-label="Clear search" title="Clear (Esc)" icon={<span>✕</span>} onClick={() => setSearchTerm('')}
+                    size="xs" variant="ghost" color="#94a3b8" minW="22px" h="22px" />
                 </InputRightElement>
               )}
             </InputGroup>
             {debouncedSearchTerm && (
               <>
-                <Text fontSize="11px" color={matchCount > 0 ? C.green : '#94a3b8'} fontWeight={600}>
-                  {matchCount > 0 ? `${currentMatchIndex + 1} of ${matchCount}${matchCountIsCapped ? '+' : ''}` : 'No matches'}
-                </Text>
                 {/* The leaves-cap case is the more concerning one to leave
                     silent: unlike matchCountIsCapped (which already shows
                     a "+"), a rare/absent term hitting the leaf ceiling can
@@ -829,10 +850,10 @@ function ResponseViewer({ response, loading, elapsed }) {
                 )}
                 {matchCount > 0 && (
                   <>
-                    <IconButton aria-label="Previous match" icon={<span>‹</span>} onClick={() => goToMatch(-1)}
-                      size="xs" w="20px" h="20px" borderWidth="1px" borderColor={C.border} bg="#fff" color="#64748b" />
-                    <IconButton aria-label="Next match" icon={<span>›</span>} onClick={() => goToMatch(1)}
-                      size="xs" w="20px" h="20px" borderWidth="1px" borderColor={C.border} bg="#fff" color="#64748b" />
+                    <IconButton aria-label="Previous match" title="Previous match (Shift+Enter)" icon={<span>↑</span>} onClick={() => goToMatch(-1)}
+                      size="sm" minW="28px" h="28px" variant="ghost" color="#475569" fontWeight={700} _hover={{ bg: '#EEF0F6' }} />
+                    <IconButton aria-label="Next match" title="Next match (Enter)" icon={<span>↓</span>} onClick={() => goToMatch(1)}
+                      size="sm" minW="28px" h="28px" variant="ghost" color="#475569" fontWeight={700} _hover={{ bg: '#EEF0F6' }} />
                   </>
                 )}
                 {/* Only meaningful in tree mode -- raw/paginated text

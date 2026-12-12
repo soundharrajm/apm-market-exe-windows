@@ -114,6 +114,7 @@ function Sidebar({
   // Drop on the collection's own row: back to the top level. Only within the
   // same collection.
   const dragRef = useRef(null)                    // { colId, reqId }
+  const [draggingId, setDraggingId] = useState(null)  // request or 'col:<id>' being dragged (for its look)
   const colDragRef = useRef(null)                 // id of a collection being dragged
   const [dropHint, setDropHint] = useState(null)  // { id, pos: 'before'|'after'|'into' }
   const hintRef = useRef(null)
@@ -122,9 +123,10 @@ function Sidebar({
     if (cur?.id === h?.id && cur?.pos === h?.pos) return
     hintRef.current = h; setDropHint(h)
   }
-  const dragEnd = useCallback(() => { dragRef.current = null; colDragRef.current = null; hintRef.current = null; setDropHint(null) }, [])
+  const dragEnd = useCallback(() => { dragRef.current = null; colDragRef.current = null; hintRef.current = null; setDropHint(null); setDraggingId(null) }, [])
   const reqDragStart = useCallback((colId, reqId, e) => {
     dragRef.current = { colId, reqId }; colDragRef.current = null
+    setTimeout(() => setDraggingId(reqId), 0)   // after the drag picture is taken
     e.dataTransfer.effectAllowed = 'move'
     try { e.dataTransfer.setData('text/plain', reqId) } catch { /* ignore */ }
     setUrlTip(null)
@@ -176,6 +178,8 @@ function Sidebar({
         if (editCol === col.id || e.target.closest?.('input, button')) { e.preventDefault(); return }
         colDragRef.current = col.id; dragRef.current = null
         e.dataTransfer.effectAllowed = 'move'
+        setDragLabel(e, col.name || 'Collection', `${col.requests?.length || 0} req`)
+        setTimeout(() => setDraggingId('col:' + col.id), 0)
         try { e.dataTransfer.setData('text/plain', col.id) } catch { /* ignore */ }
       },
       onDragEnd: () => { colDragRef.current = null; dragEnd() },
@@ -195,14 +199,16 @@ function Sidebar({
         if (d !== col.id && h?.id === 'col:' + col.id) onMoveCollection(d, col.id, h.pos)
         colDragRef.current = null; dragEnd()
       },
-      ...(hint === 'before' ? { boxShadow: `inset 0 2px 0 ${C.pu}` } : hint === 'after' ? { boxShadow: `inset 0 -2px 0 ${C.pu}` } : {}),
+      ...(hint ? { boxShadow: dropLine(hint) } : {}),
+      ...(draggingId === 'col:' + col.id ? { opacity: 0.6, bg: 'rgba(169,159,251,0.14)', outline: `1.5px dashed ${DRAG_PU}`, outlineOffset: '-2px' } : {}),
+      cursor: 'grab',
     }
   }
   const groupDnD = (colId, folderId, groupId) => onMoveRequest ? ({
     onDragOver: e => dropRef.current.overGroup(colId, groupId, e),
     onDragLeave: e => { if (!e.currentTarget.contains(e.relatedTarget) && hintRef.current?.id === groupId) setHint(null) },
     onDrop: e => dropRef.current.dropGroup(colId, folderId, groupId, e),
-    ...(dropHint?.id === groupId && dropHint.pos === 'into' ? { bg: 'rgba(124,106,247,0.22)', boxShadow: `inset 0 0 0 1.5px ${C.pu}` } : {}),
+    ...(dropHint?.id === groupId && dropHint.pos === 'into' ? { bg: 'rgba(45,212,191,0.16)', boxShadow: `inset 0 0 0 1.5px ${DROP_MINT}` } : {}),
   }) : {}
 
   const askDeleteRequest = useCallback((colId, req) => setConfirmDelete({ type: 'request', colId, reqId: req.id, name: req.name || req.url || 'this request' }), [])
@@ -214,6 +220,7 @@ function Sidebar({
       onRename={onRenameRequest} onRenamingDone={onRenamingDone}
       canDrag={!!onMoveRequest}
       dropPos={dropHint?.id === req.id && dropHint.pos !== 'into' ? dropHint.pos : null}
+      isDragging={draggingId === req.id}
       onDragStartRow={reqDragStart} onDragOverRow={onReqDragOver} onDropRow={onReqDrop} onDragEndRow={dragEnd}
     />
   )
@@ -597,8 +604,30 @@ function Sidebar({
   )
 }
 
+// ── Drag look ──
+// The row you picked up: dashed purple outline, faded. Where it will land:
+// a mint line (or a mint-filled folder / collection). A dark label follows
+// the mouse with what you're moving.
+const DRAG_PU = '#A99FFB', DROP_MINT = '#2DD4BF'
+const dropLine = (pos) => pos === 'before' ? `inset 0 3px 0 ${DROP_MINT}` : pos === 'after' ? `inset 0 -3px 0 ${DROP_MINT}` : undefined
+export function setDragLabel(e, text, sub) {
+  try {
+    const el = document.createElement('div')
+    el.style.cssText = 'position:fixed;top:-200px;left:-200px;display:flex;align-items:center;gap:8px;padding:6px 12px 6px 9px;'
+      + 'background:#161828;color:#fff;border:1.5px solid ' + DRAG_PU + ';border-radius:8px;font:600 12px Segoe UI,system-ui,sans-serif;'
+      + 'box-shadow:0 6px 18px rgba(0,0,0,.35);white-space:nowrap;max-width:280px;overflow:hidden;text-overflow:ellipsis;z-index:9999'
+    const grip = document.createElement('span'); grip.textContent = '⠿'; grip.style.cssText = 'color:' + DRAG_PU + ';font-size:13px'
+    const tag = document.createElement('span'); tag.textContent = sub || ''; tag.style.cssText = 'color:' + DROP_MINT + ';font:700 10px JetBrains Mono,Consolas,monospace'
+    const name = document.createElement('span'); name.textContent = text
+    el.append(grip); if (sub) el.append(tag); el.append(name)
+    document.body.appendChild(el)
+    e.dataTransfer.setDragImage(el, 14, 14)
+    setTimeout(() => el.remove(), 0)
+  } catch { /* the browser's own drag picture is used */ }
+}
+
 const RequestRow = memo(function RequestRow({ colId, req, indent, active, renaming, onSelect, onHover, onAskDelete, onRename, onRenamingDone,
-  canDrag, dropPos, onDragStartRow, onDragOverRow, onDropRow, onDragEndRow }) {
+  canDrag, dropPos, isDragging, onDragStartRow, onDragOverRow, onDropRow, onDragEndRow }) {
   const mc = MC[req.method] || MC.GET
   const fullUrl = req.url || req.name
   // The full-URL popup waits a moment (so it doesn't flash while you move
@@ -619,14 +648,22 @@ const RequestRow = memo(function RequestRow({ colId, req, indent, active, renami
       onMouseLeave={hideTip}
       onMouseDown={hideTip}
       draggable={canDrag ? true : undefined}
-      onDragStart={e => { if (editingRef.current) { e.preventDefault(); return } hideTip(); onDragStartRow?.(colId, req.id, e) }}
+      onDragStart={e => { if (editingRef.current) { e.preventDefault(); return } hideTip(); setDragLabel(e, req.name || fullUrl, req.method); onDragStartRow?.(colId, req.id, e) }}
       onDragOver={e => onDragOverRow?.(colId, req, e)}
       onDrop={e => onDropRow?.(colId, req, e)}
       onDragEnd={() => onDragEndRow?.()}
-      boxShadow={dropPos === 'before' ? `inset 0 2px 0 ${C.pu}` : dropPos === 'after' ? `inset 0 -2px 0 ${C.pu}` : undefined}
-      align="center" gap={2} py={1.5} pl={indent} pr={2.5} cursor="pointer" role="group"
-      bg={active ? SB.active : 'transparent'} _hover={{ bg: active ? SB.active : SB.hover }}
+      boxShadow={dropLine(dropPos)}
+      position="relative" align="center" gap={2} py={1.5} pl={indent} pr={2.5} cursor={canDrag ? 'grab' : 'pointer'} role="group"
+      _active={canDrag ? { cursor: 'grabbing' } : undefined}
+      bg={isDragging ? 'rgba(169,159,251,0.14)' : active ? SB.active : 'transparent'} _hover={{ bg: isDragging ? 'rgba(169,159,251,0.14)' : active ? SB.active : SB.hover }}
+      opacity={isDragging ? 0.6 : 1}
+      outline={isDragging ? `1.5px dashed ${DRAG_PU}` : undefined} outlineOffset="-2px"
       borderLeft={active ? `2.5px solid ${C.pu}` : '2.5px solid transparent'}>
+      {/* grip: shows on hover -- the row can be dragged */}
+      {canDrag && (
+        <Box as="span" aria-hidden position="absolute" left={`calc(${typeof indent === 'number' ? indent * 4 + 'px' : indent || '16px'} - 13px)`} top="50%" transform="translateY(-50%)"
+          fontSize="13px" fontWeight={700} lineHeight={1} color={isDragging ? DRAG_PU : '#D9D3FF'} textShadow="0 0 6px rgba(169,159,251,0.55)" opacity={isDragging ? 1 : 0} _groupHover={{ opacity: 1 }} pointerEvents="none">⠿</Box>
+      )}
       <Text as="span" fontSize="9px" fontWeight={700} color={DARK_METHOD[req.method] || mc.text} minW="34px" flexShrink={0} fontFamily={C.mono}>{req.method}</Text>
       <EditableText
         value={req.name}

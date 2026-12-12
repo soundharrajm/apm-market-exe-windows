@@ -498,7 +498,13 @@ function InlineCsvRunner({ request, getRequest, colId, envVars, collectionVars, 
   const openSavedRun = async (id) => {
     const data = await loadRun(id).catch(() => null)
     if (!data) { if (getCurrentRunId(request.id) === id) setCurrentRunId(request.id, null); return false }
-    const { meta, input, results: res } = data
+    const { meta, input, results: res, loadError } = data
+    // fewer results came back than the run had saved: say so, instead of
+    // quietly showing an emptier run (Resume would then re-send rows)
+    if (loadError || (meta.done || 0) > res.length + 1) {
+      toast({ title: 'Some saved results could not be loaded', status: 'warning', duration: 9000, isClosable: true, position: 'bottom-right',
+        description: `${res.length.toLocaleString()} of ${(meta.done || 0).toLocaleString()} saved rows were read${loadError ? ` (${loadError})` : ''}. Resume continues from row ${res.length + 1}.` })
+    }
     runIdRef.current++; abortRef.current = true; liveRowsRef.current = null
     setRunning(false); setWaiting(null); setExpanded(new Set()); setFindAll('')
     const rows = input.rows || []
@@ -510,7 +516,12 @@ function InlineCsvRunner({ request, getRequest, colId, envVars, collectionVars, 
     pendingPageRef.current = meta.view?.page || 0
     attach(id)
     const nOk = res.filter(r => r.passed).length
-    metaRef.current = { ...meta, done: res.length, passed: nOk, failed: res.length - nOk }
+    // Keep the run's own saved counts when fewer rows could be read back, so
+    // History still shows how far it really got ("Last row 8,100 of 15,000").
+    // They're replaced as soon as a new row runs.
+    metaRef.current = (meta.done || 0) > res.length
+      ? { ...meta }
+      : { ...meta, done: res.length, passed: nOk, failed: res.length - nOk }
     // still marked "running" = the app was closed / crashed in the middle
     const wasCut = (meta.status === 'running' || meta.status === 'interrupted') && res.length < rows.length
     if (wasCut) {

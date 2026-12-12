@@ -4,6 +4,7 @@ const path = require('path')
 const fs = require('fs')
 const os = require('os')
 const crypto = require('crypto')
+const readline = require('readline')
 const isDev = process.env.NODE_ENV === 'development'
 
 // ── undici: lift the hidden 300s limit ─────────────────────────────────────
@@ -304,7 +305,23 @@ const writeAtomic = (file, text) => {
   fs.renameSync(tmp, file)
 }
 const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return null } }
-ipcMain.handle('csv-run-save-meta', (_, id, meta) => { writeAtomic(runFile(id, 'meta.json'), JSON.stringify(meta)); return true })
+ipcMain.handle('csv-run-save-meta', (_, id, meta) => {
+  // a name given in History (csv-run-rename) is kept: progress saves from a
+  // running runner don't know about it and must not overwrite it
+  const prev = readJson(runFile(id, 'meta.json'))
+  const out = { ...meta }
+  if (prev && typeof prev.customName === 'string' && prev.customName) out.customName = prev.customName
+  else delete out.customName
+  writeAtomic(runFile(id, 'meta.json'), JSON.stringify(out)); return true
+})
+ipcMain.handle('csv-run-rename', (_, id, name) => {
+  const prev = readJson(runFile(id, 'meta.json'))
+  if (!prev) return false
+  const out = { ...prev }
+  const n = String(name || '').trim().slice(0, 120)
+  if (n) out.customName = n; else delete out.customName
+  writeAtomic(runFile(id, 'meta.json'), JSON.stringify(out)); return true
+})
 ipcMain.handle('csv-run-save-input', (_, id, input) => { writeAtomic(runFile(id, 'input.json'), JSON.stringify(input)); return true })
 ipcMain.handle('csv-run-append', (_, id, result) => {
   const fd = fs.openSync(runFile(id, 'rows.jsonl'), 'a')
@@ -353,22 +370,44 @@ ipcMain.handle('csv-run-prune', (_, days, keepIds) => {
   }
   return removed
 })
-ipcMain.handle('csv-run-load', (_, id) => {
+ipcMain.handle('csv-run-load', async (_, id) => {
   const meta = readJson(runFile(id, 'meta.json'))
   if (!meta) return null
   const input = readJson(runFile(id, 'input.json')) || { rows: [], headers: [] }
-  let results = []
-  try {
-    const lines = fs.readFileSync(runFile(id, 'rows.jsonl'), 'utf8').split('\n')
-    for (const line of lines) {
-      if (!line.trim()) continue
-      try { results.push(JSON.parse(line)) } catch { break }   // a line cut off by a crash: stop there
-    }
-  } catch { /* no results yet */ }
+  // Read the results LINE BY LINE. Reading the whole file as one string broke
+  // big runs: past ~512 MB (e.g. 8,000+ rows with large responses) Electron
+  // can't hold it as one string, the read failed, the run reopened with no
+  // results -- and Resume started again from row 1.
+  // Response bodies are also kept within a memory budget while loading: past
+  // it, each further body keeps its first part (status, time and pass/fail
+  // always stay), the same way the runner itself limits memory during a run.
+  const BODY_BUDGET = 250_000_000, TRIM_TO = 50_000
+  let bodyUsed = 0, loadError = null
+  const results = []
+  const file = runFile(id, 'rows.jsonl')
+  if (fs.existsSync(file)) {
+    const stream = fs.createReadStream(file, { encoding: 'utf8', highWaterMark: 1 << 20 })
+    const rl = readline.createInterface({ input: stream, crlfDelay: Infinity })
+    try {
+      for await (const line of rl) {
+        if (!line.trim()) continue
+        let r
+        try { r = JSON.parse(line) } catch { break }   // a line cut off by a crash: stop there
+        if (r && typeof r.rawBody === 'string') {
+          if (bodyUsed + r.rawBody.length > BODY_BUDGET && r.rawBody.length > TRIM_TO) {
+            r.rawBody = r.rawBody.slice(0, TRIM_TO); r.rawBodyTruncated = true; r.bodyTrimmed = true
+          }
+          bodyUsed += r.rawBody.length
+        }
+        results.push(r)
+      }
+    } catch (e) { loadError = e.message || String(e); console.error('[APM] csv-run-load', id, e) }
+    finally { rl.close(); stream.destroy() }
+  }
   // results are positional (result k = row k); keep only the in-order prefix
   const ordered = []
   for (const r of results) { if (r && r.row === ordered.length + 1) ordered.push(r); else if (r && r.row <= ordered.length) ordered[r.row - 1] = r }
-  return { meta, input, results: ordered }
+  return { meta, input, results: ordered, ...(loadError ? { loadError } : {}) }
 })
 // At start nothing can be running yet: a run still marked "running" was cut
 // off by a crash / restart, so mark it "interrupted" (its in-flight row is kept)

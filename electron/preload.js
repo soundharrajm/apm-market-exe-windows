@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   // CSV run store -- see the csv-run-* handlers in main.js
   csvRuns: {
+    rename      : (id, name) => ipcRenderer.invoke('csv-run-rename', id, name),
     saveMeta    : (id, meta)   => ipcRenderer.invoke('csv-run-save-meta', id, meta),
     saveInput   : (id, input)  => ipcRenderer.invoke('csv-run-save-input', id, input),
     append      : (id, result) => ipcRenderer.invoke('csv-run-append', id, result),
