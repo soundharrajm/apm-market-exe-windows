@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useMemo, memo } from 'react'
+import { useState, useRef, useEffect, useMemo, useDeferredValue, memo } from 'react'
 import { Box, Flex, Input, InputGroup, InputLeftElement, InputRightElement, Text, Kbd } from '@chakra-ui/react'
 import { MC } from '../constants.jsx'
 
@@ -34,8 +34,11 @@ function GlobalSearch({ collections, onOpen, compact = false }) {
     return () => document.removeEventListener('mousedown', onDown)
   }, [open])
 
+  // typing stays instant: the list follows the deferred value, so with many
+  // requests React draws the letter first and the results right after
+  const dq = useDeferredValue(q)
   const results = useMemo(() => {
-    const t = q.trim().toLowerCase()
+    const t = dq.trim().toLowerCase()
     if (!t) return []
     const out = []
     for (const c of collections || []) {
@@ -50,8 +53,7 @@ function GlobalSearch({ collections, onOpen, compact = false }) {
     }
     out.sort((a, b) => Number(b.starts) - Number(a.starts))
     return out.slice(0, MAX)
-  }, [q, collections])
-  useEffect(() => { setHi(0) }, [q])
+  }, [dq, collections])
 
   const pick = (r) => { if (!r) return; onOpen(r.id); setOpen(false); setQ(''); inputRef.current?.blur() }
   const onKeyDown = (e) => {
@@ -68,7 +70,7 @@ function GlobalSearch({ collections, onOpen, compact = false }) {
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
         </InputLeftElement>
         <Input
-          ref={inputRef} value={q} onChange={e => { setQ(e.target.value); setOpen(true) }} onFocus={() => setOpen(true)} onKeyDown={onKeyDown}
+          ref={inputRef} value={q} onChange={e => { setQ(e.target.value); setHi(0); setOpen(true) }} onFocus={() => setOpen(true)} onKeyDown={onKeyDown}
           placeholder={compact ? 'Search…' : 'Search requests by name or URL…'} aria-label="Search requests"
           h="36px" borderRadius="9px" bg="#1A1D33" borderColor="#2A2E4A" color="#E7E8F3" fontSize="13px"
           _placeholder={{ color: '#8C91B5' }} _hover={{ borderColor: '#3A3F66' }} _focusVisible={{ borderColor: '#7c6af7', boxShadow: '0 0 0 1px #7c6af7' }}

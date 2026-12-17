@@ -33,14 +33,20 @@ function PlayerPage() {
     }
     window.addEventListener('message', onMsg)
     post({ type: 'apm-player-hello' })
-    const alive = setInterval(() => post({ type: 'apm-player-alive' }), 1000)
     let last = 0
-    const ro = new ResizeObserver(() => {
-      const h = Math.ceil(document.getElementById('root').getBoundingClientRect().height)
-      if (h !== last) { last = h; post({ type: 'apm-player-size', height: h }) }
-    })
+    const measure = () => {
+      const root = document.getElementById('root')
+      const h = Math.ceil(Math.max(root.getBoundingClientRect().height, root.scrollHeight, document.body.scrollHeight))
+      if (h && h !== last) { last = h; post({ type: 'apm-player-size', height: h }) }
+    }
+    // the heartbeat also re-checks the height, so a missed resize can never
+    // leave the player's controls cut off below the frame
+    const alive = setInterval(() => { post({ type: 'apm-player-alive' }); measure() }, 1000)
+    const ro = new ResizeObserver(measure)
     ro.observe(document.getElementById('root'))
-    return () => { window.removeEventListener('message', onMsg); clearInterval(alive); ro.disconnect() }
+    const mo = new MutationObserver(() => requestAnimationFrame(measure))
+    mo.observe(document.getElementById('root'), { childList: true, subtree: true })
+    return () => { window.removeEventListener('message', onMsg); clearInterval(alive); ro.disconnect(); mo.disconnect() }
   }, [])
   if (!props?.url) return <div style={{ padding: 8, fontSize: 12, color: '#94a3b8' }}>Starting player…</div>
   return (

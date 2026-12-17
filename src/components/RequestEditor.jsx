@@ -391,8 +391,8 @@ function RequestEditor({ request, onUpdate, onSend, onCancel, loading, envVars, 
 
       {/* Tab content */}
       <Flex flex={1} overflow={tab === 'body' ? 'hidden' : 'auto'} px={compact ? 3 : 4} pt={short ? 2 : compact ? 3 : 4} pb={short ? 2 : compact ? 3 : 4} direction="column" minH={0}>
-        {tab === 'params'  && <KeyValueEditor rows={request.params}  onChange={p => onUpdate({ ...request, params: p })} />}
-        {tab === 'headers' && <KeyValueEditor rows={request.headers} onChange={h => onUpdate({ ...request, headers: h })} />}
+        {tab === 'params'  && <KeyValueEditor rows={request.params}  onChange={p => onUpdate({ ...request, params: p })} envVars={envVars} collectionVars={collectionVars} />}
+        {tab === 'headers' && <KeyValueEditor rows={request.headers} onChange={h => onUpdate({ ...request, headers: h })} envVars={envVars} collectionVars={collectionVars} />}
         {tab === 'auth'    && <AuthEditor auth={request.auth} onChange={a => onUpdate({ ...request, auth: a })} envVars={envVars} collectionVars={collectionVars} onUpdateCollectionVar={onUpdateCollectionVar} />}
         {tab === 'extract' && <ExtractEditor extract={request.extract} onChange={ex => onUpdate({ ...request, extract: ex })} />}
         {tab === 'body' && (() => {
@@ -427,12 +427,17 @@ function RequestEditor({ request, onUpdate, onSend, onCancel, loading, envVars, 
               ) : (
                 <>
                   <Flex gap={1.5} mb={3} flexShrink={0} align="center" wrap="wrap">{typeButtons}</Flex>
-                  {request.bodyType === 'form' && (
-                    <KeyValueEditor rows={request.formFields || []} onChange={f => onUpdate({ ...request, formFields: f })} placeholder={['Field', 'Value']} />
-                  )}
-                  {request.bodyType === 'multipart' && (
-                    <MultipartEditor rows={request.multipartFields || []} onChange={f => onUpdate({ ...request, multipartFields: f })} />
-                  )}
+                  {/* the Body tab doesn't scroll itself (the JSON editor scrolls on
+                      its own), so the form / multipart lists scroll here */}
+                  <Box flex={1} minH={0} overflowY="auto" pr={1}>
+                    {request.bodyType === 'form' && (
+                      <KeyValueEditor rows={request.formFields || []} onChange={f => onUpdate({ ...request, formFields: f })} placeholder={['Field', 'Value']}
+                        envVars={envVars} collectionVars={collectionVars} />
+                    )}
+                    {request.bodyType === 'multipart' && (
+                      <MultipartEditor rows={request.multipartFields || []} onChange={f => onUpdate({ ...request, multipartFields: f })} />
+                    )}
+                  </Box>
                 </>
               )}
             </Flex>

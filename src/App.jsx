@@ -28,6 +28,7 @@ const IdExtractor         = lazy(() => import('./components/IdExtractor.jsx'))
 const SchemaValidatorPage = lazy(() => import('./components/SchemaValidatorPage.jsx'))
 const JsonComparatorPage  = lazy(() => import('./components/JsonComparatorPage.jsx'))
 const JsonFormatterPage   = lazy(() => import('./components/JsonFormatterPage.jsx'))
+const PlayerPage          = lazy(() => import('./components/PlayerPage.jsx'))
 const VarSetPanel         = lazy(() => import('./components/VarSetPanel.jsx'))
 const BackendSettings     = lazy(() => import('./components/BackendSettings.jsx'))
 const HealthPanel         = lazy(() => import('./components/HealthPanel.jsx'))
@@ -241,7 +242,7 @@ export default function App() {
   // are full pages (as asked), not popups. 'request' is the normal
   // RequestEditor/ResponseViewer split; the other two replace it
   // entirely while active.
-  const [currentView, setCurrentView] = useState('request') // 'request' | 'schema' | 'compare' | 'format'
+  const [currentView, setCurrentView] = useState('request') // 'request' | 'schema' | 'compare' | 'format' | 'player'
   useEffect(() => {
     if (currentView === 'request') return
     const onKey = (e) => {
@@ -271,7 +272,13 @@ export default function App() {
   useEffect(() => {
     if (!window.electronAPI?.onNetworkLogEntry) return
     window.electronAPI.onNetworkLogEntry((entry) => {
-      setNetworkLog(prev => [entry, ...prev].slice(0, 100))
+      // the DRM player window's traffic (segments!) has its own limit, so it
+      // never pushes your API requests out of the log
+      setNetworkLog(prev => {
+        const next = [entry, ...prev]
+        let api = 0, player = 0
+        return next.filter(e => (e.source === 'player' ? ++player <= 300 : ++api <= 100))
+      })
     })
     return () => window.electronAPI.offNetworkLogEntry?.()
   }, [])
@@ -810,6 +817,8 @@ export default function App() {
   // empty values fall through; supports {{base-url}} / {{api.key}} names and
   // Postman dynamic vars like {{$guid}}.
   const resolve = (s) => resolveTemplate(s, envVars, activeCol?.vars)
+  // the player's DRM panel fills {{variables}} in licence headers / URL with this
+  if (typeof window !== 'undefined') window.__apmResolve = resolve
 
   const sendReq = async (url, timeoutMs = 30000) => {
     if (!activeReq || !url.trim()) return
@@ -1078,6 +1087,8 @@ export default function App() {
               d: 'M7 4v16M17 4v16M3 8l4-4 4 4M13 16l4 4 4-4' },
             { key: 'schema', label: 'Schema', tip: 'Schema validator — check a JSON against a schema', active: currentView === 'schema', onClick: () => setCurrentView(v => (v === 'schema' ? 'request' : 'schema')),
               d: 'M9 12l2 2 4-4M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z' },
+            { key: 'player', label: 'Player', tip: 'Player — play a DASH / HLS / video URL (DRM in Edge / Chrome / Safari)', active: currentView === 'player', onClick: () => setCurrentView(v => (v === 'player' ? 'request' : 'player')),
+              d: 'M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM10 8.5v7l5.5-3.5z' },
           ].map(t => (
             <Tooltip key={t.key} label={t.active && t.key !== 'id' ? `${t.tip} (click again to go back)` : t.tip} hasArrow openDelay={300} fontSize="11px">
               <Button onClick={t.onClick} aria-label={t.label} aria-pressed={t.active} h="36px" px={narrowWin ? 2 : 3} minW="36px" borderRadius="9px"
@@ -1328,6 +1339,19 @@ export default function App() {
           <Flex display={currentView === 'compare' ? 'flex' : 'none'} direction="column" flex={1} minW={0} overflow="hidden">
             <ToolBackBar title="JSON compare" onBack={() => setCurrentView('request')} />
             <Flex flex={1} minH={0} minW={0} overflow="hidden"><Suspense fallback={<PageLoading />}><JsonComparatorPage /></Suspense></Flex>
+          </Flex>
+        )}
+        {(visitedViews.has('player') || currentView === 'player') && (
+          <Flex display={currentView === 'player' ? 'flex' : 'none'} direction="column" flex={1} minW={0} overflow="hidden">
+            <ToolBackBar title="Player" onBack={() => setCurrentView('request')} />
+            <Flex flex={1} minH={0} minW={0} overflow="hidden"><Suspense fallback={<PageLoading />}>
+              <PlayerPage getRequestHeaders={() => {
+                // the open request's enabled headers, with {{variables}} filled in
+                const out = {}
+                ;(activeReq?.headers || []).forEach(h => { if (h && h.enabled !== false && h.key) out[resolve(h.key)] = resolve(h.value ?? '') })
+                return out
+              }} />
+            </Suspense></Flex>
           </Flex>
         )}
         {(visitedViews.has('format') || currentView === 'format') && (

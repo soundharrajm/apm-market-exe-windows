@@ -12,13 +12,22 @@ import { C } from '../constants.jsx'
 // opened in a separate small window instead (also its own process).
 export const PLAYER_SRC = 'apm-player://app/player.html'
 
-export default function IsolatedPlayer({ url, kind, requestHeaders, manifestText }) {
+// {{variables}} in the DRM panel's licence headers / URLs -> their values
+// from the current environment / collection
+export function resolveDrmCfg(cfg, R) {
+  const r = (v) => (typeof v === 'string' ? R(v) : v)
+  const hdrs = {}
+  Object.entries(cfg.licenceHeaders || {}).forEach(([k, v]) => { hdrs[r(k)] = r(v) })
+  return { ...cfg, licenceUrl: r(cfg.licenceUrl), certUrl: r(cfg.certUrl), licenceHeaders: hdrs }
+}
+
+export default function IsolatedPlayer({ url, kind, requestHeaders, manifestText, licenceHints, streamPath }) {
   const frameRef = useRef(null)
   const [height, setHeight] = useState(320)
   const [phase, setPhase] = useState('starting')   // starting | playing | window | crashed
   const [attempt, setAttempt] = useState(0)
   const lastAlive = useRef(0)
-  const props = { url, kind, requestHeaders, manifestText }
+  const props = { url, kind, requestHeaders, manifestText, licenceHints, streamPath }
   const propsRef = useRef(props); propsRef.current = props
 
   useEffect(() => {
@@ -29,6 +38,17 @@ export default function IsolatedPlayer({ url, kind, requestHeaders, manifestText
       if (!fw || e.source !== fw) return
       const d = e.data || {}
       if (d.type === 'apm-player-alive') lastAlive.current = Date.now()
+      // the frame has no access to the app: it asks us to open the DRM
+      // player window (only these two calls, only from our own frame)
+      else if (d.type === 'apm-drm-call' && (d.fn === 'open' || d.fn === 'browsers' || d.fn === 'session')) {
+        const api = window.electronAPI?.drmPlayer
+        let result
+        let arg = d.arg
+        if (d.fn === 'open' && arg && typeof window.__apmResolve === 'function') arg = resolveDrmCfg(arg, window.__apmResolve)
+        try { result = api ? await api[d.fn](arg) : { ok: false, message: 'The DRM player window is available in the desktop app.' } }
+        catch (err) { result = { ok: false, message: err?.message || String(err) } }
+        fw.postMessage({ type: 'apm-drm-reply', id: d.id, result: JSON.parse(JSON.stringify(result ?? null)) }, '*')
+      }
       else if (d.type === 'apm-player-size' && d.height > 0) setHeight(Math.min(d.height + 4, 2000))
       else if (d.type === 'apm-player-hello' && !done) {
         done = true

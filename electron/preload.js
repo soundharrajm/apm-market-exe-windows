@@ -15,6 +15,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   readTempFileChunk: (tempFilePath, start, length) => ipcRenderer.invoke('read-temp-file-chunk', tempFilePath, start, length),
   sendRequest   : (opts)    => ipcRenderer.invoke('send-http-request', opts),
   cancelRequest : (key)     => ipcRenderer.invoke('cancel-http-request', key),
+  // DRM streams: play in Edge / Chrome / Safari, traffic through the app
+  drmPlayer: {
+    open    : (cfg) => ipcRenderer.invoke('drm-player-open', cfg),
+    browsers: ()    => ipcRenderer.invoke('drm-player-browsers'),
+    session : (cfg) => ipcRenderer.invoke('drm-player-session', cfg),   // in-app player traffic through the app
+  },
   responses: {   // last response of each request, kept across restarts
     save   : (id, resp) => ipcRenderer.invoke('resp-save', id, resp),
     remove : (id)       => ipcRenderer.invoke('resp-delete', id),

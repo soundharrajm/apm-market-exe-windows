@@ -3,7 +3,7 @@ import { Box, Flex, Text, Input, InputGroup, InputLeftElement, InputRightElement
 import { C, SC } from '../constants.jsx'
 import { MAX_RESPONSE_CHARS, downloadFile, downloadTempFile, loadFullBodyFromTempFile } from '../utils/helpers.js'
 import JsonTreeView from './JsonTreeView.jsx'
-import { mediaKind, findMediaUrls, KIND_LABEL } from '../utils/media.js'
+import { mediaKind, findMediaUrls, findLicenceUrls, KIND_LABEL } from '../utils/media.js'
 import ErrorBoundary from './ErrorBoundary.jsx'
 // the video player (and Shaka) load only when ▶ play is first used
 const MediaPlayer = lazy(() => import('./MediaPlayer.jsx'))
@@ -227,6 +227,10 @@ function ResponseViewer({ response, loading, elapsed }) {
   // Ctrl/Cmd+F jumps to this find box when you're not typing in an editor
   // (the body editor has its own find bar) and this response is on screen
   const findInputRef = useRef(null)
+  // count of matches in the plain-text view, cached by (text, term): it used
+  // to lowercase the WHOLE page on every redraw (each Enter / ↓), which
+  // stuttered on multi-MB responses
+  const countCacheRef = useRef({ text: null, term: null, count: 0 })
   useEffect(() => {
     const onKey = (e) => {
       if (e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'f') return
@@ -332,16 +336,10 @@ function ResponseViewer({ response, loading, elapsed }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [response])
 
-  // The Input's own value stays bound to searchTerm directly, so typing
-  // itself never feels laggy -- only the expensive part (scanning a
-  // multi-MB page and building highlight elements for every match) waits
-  // for debouncedSearchTerm, which lands ~250ms after the last keystroke.
-  // Without this, "app not responding" while searching was happening on
-  // EVERY keystroke against a large response, not just once.
-  useEffect(() => {
-    const t = setTimeout(() => setDebouncedSearchTerm(searchTerm), 3000)
-    return () => clearTimeout(t)
-  }, [searchTerm])
+  // Typing only fills the box; the search (scanning the response and
+  // highlighting every match) starts when you press Enter. Enter again =
+  // next match, Shift+Enter = previous. Clearing the box clears the search.
+  useEffect(() => { if (!searchTerm) setDebouncedSearchTerm('') }, [searchTerm])
 
   // Reset back to the first match whenever the search term itself changes --
   // an old index from a previous, different search wouldn't correspond to
@@ -468,7 +466,11 @@ function ResponseViewer({ response, loading, elapsed }) {
     const h = response.headers || {}
     const ctKey = Object.keys(h).find(k => k.toLowerCase() === 'content-type')
     const self = mediaKind(response._req?.url, ctKey ? h[ctKey] : '', response.body)
-    return { self, links: self ? [] : findMediaUrls(response.body, parsedJson) }
+    const links = self ? [] : findMediaUrls(response.body, parsedJson)
+    // licence / FairPlay certificate URLs in the same response (playback /
+    // authorize APIs return them next to the stream URL) -- the DRM panel uses them
+    const licences = links.length ? findLicenceUrls(response.body, parsedJson) : []
+    return { self, links, licences }
   }, [response, parsedJson])
   const hasMedia = !!(media.self || media.links.length)
 
@@ -628,15 +630,17 @@ function ResponseViewer({ response, loading, elapsed }) {
     : (view === 'pretty' && parsedJson !== null)
       ? treeMatchInfo.count
       : (() => {
+          const c = countCacheRef.current
+          if (c.text === pageText && c.term === debouncedSearchTerm) return c.count
           const text = pageText.toLowerCase()
           const term = debouncedSearchTerm.toLowerCase()
-          if (!term) return 0
           let count = 0, idx = 0
-          while (count < MAX_HIGHLIGHT_MATCHES) {
+          if (term) while (count < MAX_HIGHLIGHT_MATCHES) {
             const pos = text.indexOf(term, idx)
             if (pos === -1) break
             count++; idx = pos + term.length
           }
+          countCacheRef.current = { text: pageText, term: debouncedSearchTerm, count }
           return count
         })()
   const matchCount = Math.min(rawMatchCount, MAX_HIGHLIGHT_MATCHES * capMultiplier)
@@ -811,11 +815,15 @@ function ResponseViewer({ response, loading, elapsed }) {
                 value={searchTerm}
                 onChange={e => setSearchTerm(e.target.value)}
                 onKeyDown={e => {
-                  if (e.key === 'Enter' && matchCount > 0) { e.preventDefault(); goToMatch(e.shiftKey ? -1 : 1) }
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    if (searchTerm !== debouncedSearchTerm) setDebouncedSearchTerm(searchTerm)   // search now
+                    else if (matchCount > 0) goToMatch(e.shiftKey ? -1 : 1)
+                  }
                   else if (e.key === 'Escape') { e.preventDefault(); setSearchTerm(''); e.currentTarget.blur() }
                 }}
-                placeholder="Find in response  (Ctrl+F)"
-                h="30px" pl="28px" pr={debouncedSearchTerm ? '96px' : '10px'} fontSize="12.5px" fontFamily={C.mono}
+                placeholder="Find in response — type, then Enter"
+                h="30px" pl="28px" pr={searchTerm ? '96px' : '10px'} fontSize="12.5px" fontFamily={C.mono}
                 borderWidth="1px" borderColor={debouncedSearchTerm && matchCount === 0 ? 'rgba(220,38,38,0.55)' : '#D8DAE8'}
                 borderRadius="6px" bg="#fff" color="#1a1a2e"
                 _focus={{ borderColor: C.pu, boxShadow: '0 0 0 3px rgba(124,106,247,0.15)' }}
@@ -823,7 +831,9 @@ function ResponseViewer({ response, loading, elapsed }) {
               />
               {searchTerm && (
                 <InputRightElement h="30px" w="auto" pr={1} gap={1}>
-                  {debouncedSearchTerm && (
+                  {searchTerm !== debouncedSearchTerm ? (
+                    <Text fontSize="10.5px" color="#94a3b8" whiteSpace="nowrap" borderWidth="1px" borderColor="#E4E5F0" borderRadius="4px" px={1.5} title="Press Enter to search">↵ Enter</Text>
+                  ) : debouncedSearchTerm && (
                     <Text fontSize="11px" color={matchCount > 0 ? '#64748b' : C.red} whiteSpace="nowrap" aria-live="polite">
                       {matchCount > 0 ? `${currentMatchIndex + 1} of ${matchCount.toLocaleString()}${matchCountIsCapped ? '+' : ''}` : 'No results'}
                     </Text>
@@ -986,7 +996,8 @@ function MediaPanel({ media, response }) {
     <Flex flex={1} direction="column" overflow="auto" p={4} bg="#f8f8fc" gap={3}>
       {cur?.url ? (
         <Suspense fallback={<Text fontSize="12px" color="#94a3b8">Loading player…</Text>}>
-          <PlayerHost key={cur.url} url={cur.url} kind={cur.kind} requestHeaders={response._req?.headers} manifestText={media.self && cur.url === reqUrl ? response.body : undefined} />
+          <PlayerHost key={cur.url} url={cur.url} kind={cur.kind} requestHeaders={response._req?.headers} manifestText={media.self && cur.url === reqUrl ? response.body : undefined}
+            licenceHints={media.licences || []} streamPath={cur.path || ''} />
         </Suspense>
       ) : <Text fontSize="12px" color="#94a3b8">No playable URL.</Text>}
       {cur && (

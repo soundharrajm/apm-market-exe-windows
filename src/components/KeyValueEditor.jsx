@@ -1,8 +1,10 @@
 import { Box, Flex, Checkbox, Input, IconButton, Button } from '@chakra-ui/react'
 import { C } from '../constants.jsx'
 import { uid as makeId } from '../utils/helpers.js'
+import VarInput from './VarInput.jsx'
 
-export default function KeyValueEditor({ rows, onChange, placeholder = ['Key', 'Value'] }) {
+// envVars / collectionVars (optional): {{variables}} in the fields show green (set) / red (not set)
+export default function KeyValueEditor({ rows, onChange, placeholder = ['Key', 'Value'], envVars, collectionVars }) {
   const update = (id, field, val) => onChange(rows.map(r => r.id === id ? { ...r, [field]: val } : r))
   const add    = () => onChange([...rows, { id: makeId(), key: '', value: '', enabled: false }])
   const remove = (id) => onChange(rows.filter(r => r.id !== id))
@@ -17,7 +19,7 @@ export default function KeyValueEditor({ rows, onChange, placeholder = ['Key', '
             colorScheme="brand"
             flexShrink={0}
           />
-          <Input
+          <VarInput envVars={envVars} collectionVars={collectionVars}
             value={row.key}
             onChange={e => {
               // one update: two back-to-back updates both started from the same old rows,
@@ -34,7 +36,7 @@ export default function KeyValueEditor({ rows, onChange, placeholder = ['Key', '
             borderWidth="1.5px"
             borderColor={C.border}
           />
-          <Input
+          <VarInput envVars={envVars} collectionVars={collectionVars}
             value={row.value}
             onChange={e => update(row.id, 'value', e.target.value)}
             placeholder={placeholder[1]}

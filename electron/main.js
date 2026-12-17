@@ -26,6 +26,13 @@ const DEFAULT_TIMEOUT_MS = 30_000
 const MAX_TIMER_MS = 2_147_483_647 // setTimeout's own ceiling (~24.8 days)
 
 let mainWindow
+// DRM streams play in a browser that has the DRM module (Edge / Chrome /
+// Safari); all their traffic still goes through this app (see drmPlayer.js)
+const drmPlayer = require('./drmPlayer')
+drmPlayer.init({ getWindow: () => mainWindow, undici })
+ipcMain.handle('drm-player-open', (_, cfg) => drmPlayer.open(cfg || {}).catch(e => ({ ok: false, message: e?.message || String(e) })))
+ipcMain.handle('drm-player-session', (_, cfg) => drmPlayer.session(cfg || {}).catch(() => null))
+ipcMain.handle('drm-player-browsers', () => { const b = drmPlayer.findBrowsers(); return { edge: !!b.edge, chrome: !!b.chrome, safari: !!b.safari, platform: process.platform } })
 
 // Ceiling on how much of a response body actually crosses the IPC
 // boundary in one piece -- past this, the full body goes to a temp file
@@ -214,6 +221,8 @@ function registerPlayerProtocol() {
   const distDir = path.join(__dirname, '../dist')
   protocol.handle('apm-player', (req) => {
     const { pathname, search } = new URL(req.url)
+    // the in-app player's stream / licence requests, sent on by the app
+    if (pathname.startsWith('/__px/')) return drmPlayer.forwardRequest(req)
     if (isDev) return net.fetch(`http://localhost:5173${pathname}${search}`)   // Vite dev server
     const file = path.normalize(path.join(distDir, decodeURIComponent(pathname)))
     if (!file.startsWith(distDir)) return new Response('Not found', { status: 404 })
@@ -243,7 +252,8 @@ ipcMain.handle('open-player-window', (_e, props) => {
     playerWindow = new BrowserWindow({
       width: 760, height: 560, title: 'API Market — Player', backgroundColor: '#f8f8fc', icon: APP_ICON,
       parent: mainWindow || undefined,
-      webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: false, backgroundThrottling: false },
+      webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: false, backgroundThrottling: false,
+        preload: path.join(__dirname, 'playerPreload.js') },   // only the DRM-player-window calls
     })
     playerWindow.setMenuBarVisibility(false)
     playerWindow.on('closed', () => { playerWindow = null })
@@ -270,6 +280,7 @@ app.whenReady().then(() => {
   app.on('activate', () => { if (!mainWindow) createWindow() })
 })
 
+app.on('will-quit', () => drmPlayer.stop())
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })

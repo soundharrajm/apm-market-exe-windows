@@ -23,9 +23,10 @@ export default function ExtractEditor({ extract, onChange }) {
           🔗 Extract values from this response
         </Text>
         <Text fontSize="12px" color="#94a3b8" lineHeight={1.5}>
-          When this request runs inside a <b>Collection Runner</b> sequence, pull a value out of its JSON
-          response into a variable — then use <Code fontFamily={C.mono} bg="#f1f5f9" px={1.25} borderRadius="4px">{'{{varName}}'}</Code> in any
-          <b> later</b> request in that same run (URL, headers, body, or Bearer Token).
+          After every successful <b>Send</b> (and in the <b>Collection Runner</b>), pull a value out of the JSON
+          response into a variable — then use <Code fontFamily={C.mono} bg="#f1f5f9" px={1.25} borderRadius="4px">{'{{varName}}'}</Code> anywhere
+          (URL, headers, body, Bearer Token, the player's licence headers). It's saved in the environment when the
+          environment has that variable (so every collection using it shares the value), otherwise in this collection.
         </Text>
       </Box>
 

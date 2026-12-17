@@ -601,6 +601,36 @@ function rawBodyType(lang, headers) {
   return !ct || ct.includes('json') ? 'json' : 'raw'
 }
 
+// Postman test scripts that save a JSON value into a variable become Extract
+// rules, e.g.  pm.environment.set("edgeToken", pm.response.json().access_token)
+// or  var j = pm.response.json(); pm.collectionVariables.set("id", j.data.id)
+// Returns { rules, handled } -- handled = scripts fully turned into rules.
+export function pmScriptExtract(events) {
+  const rules = [], seen = new Set()
+  let handled = 0
+  for (const ev of Array.isArray(events) ? events : []) {
+    if (!ev || (ev.listen && ev.listen !== 'test')) continue
+    const code = Array.isArray(ev.script?.exec) ? ev.script.exec.map(pmStr).join('\n') : pmStr(ev.script?.exec)
+    if (!code.replace(/[\s"[\],]/g, '')) continue
+    const jsonVars = new Set(['pm.response.json()'])
+    for (const m of code.matchAll(/(?:var|let|const)\s+([A-Za-z_$][\w$]*)\s*=\s*pm\.response\.json\(\)/g)) jsonVars.add(m[1])
+    let found = 0
+    // one call per line; the value runs to the line's last ")" (it may contain "()" itself)
+    for (const m of code.matchAll(/pm\.(?:environment|collectionVariables|globals|variables)\.set\(\s*(["'`])([^"'`]+)\1\s*,\s*(.+)\)\s*;?\s*(?:\/\/.*)?$/gm)) {
+      const varName = m[2].trim(), expr = m[3].trim()
+      const base = [...jsonVars].find(v => expr === v || expr.startsWith(v + '.') || expr.startsWith(v + '['))
+      if (!base) continue
+      const rest = expr.slice(base.length)
+      if (!/^((\.[A-Za-z_$][\w$]*)|(\[\s*(["'`][^"'`]+["'`]|\d+)\s*\]))*$/.test(rest)) continue
+      const path = rest.replace(/\[\s*["'`]([^"'`]+)["'`]\s*\]/g, '.$1').replace(/\[\s*(\d+)\s*\]/g, '.$1').replace(/^\./, '')
+      if (!path || seen.has(varName)) continue
+      seen.add(varName); rules.push({ path, varName }); found++
+    }
+    if (found) handled++
+  }
+  return { rules, handled }
+}
+
 // ── Postman v2.0 / v2.1 ────────────────────────────────────────────────────
 function fromPostmanV2(d, warn) {
   const folders = []
@@ -612,7 +642,8 @@ function fromPostmanV2(d, warn) {
     for (const it of Array.isArray(items) ? items : []) {
       if (!it || typeof it !== 'object') continue
       const name = pmStr(it.name).trim()
-      if (Array.isArray(it.event)) scripts += it.event.filter(e => e?.script?.exec && pmStr(e.script.exec).replace(/[\s"[\],]/g, '')).length
+      const pmx = pmScriptExtract(it.event)
+      if (Array.isArray(it.event)) scripts += Math.max(0, it.event.filter(e => e?.script?.exec && pmStr(e.script.exec).replace(/[\s"[\],]/g, '')).length - pmx.handled)
       if (Array.isArray(it.item)) {
         const folderId = uid()
         folders.push({ id: folderId, name: name || 'Folder', parentId: parentFolderId })
@@ -658,6 +689,7 @@ function fromPostmanV2(d, warn) {
         url: fullUrl.split('?')[0],
         params: pmQueryParams(req.url, fullUrl), headers, formFields, multipartFields,
         body, bodyType, auth, folderId: parentFolderId,
+        ...(pmx.rules.length ? { extract: pmx.rules } : {}),   // from "pm.*.set(…, pm.response.json()…)" scripts
       })
     }
   }

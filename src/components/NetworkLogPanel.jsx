@@ -70,6 +70,10 @@ export default function NetworkLogPanel({ log, onClear, onClose }) {
                       <Text as="span" fontSize="10px" fontWeight={700} color={sc} fontFamily={C.mono}>
                         {entry.error ? 'ERROR' : entry.status}
                       </Text>
+                      {entry.source === 'player' && (
+                        <Text as="span" fontSize="9.5px" fontWeight={700} color="#0f766e" bg="rgba(45,212,191,0.14)" border="1px solid rgba(45,212,191,0.4)" borderRadius="3px" px={1}
+                          title="From the DRM player window — sent by API Market">▶ player · {entry.kind || 'request'}</Text>
+                      )}
                       <Text as="span" fontSize="10px" color="#94a3b8" fontFamily={C.mono}>{entry.durationMs}ms</Text>
                       {entry.size > 0 && <Text as="span" fontSize="10px" color="#94a3b8" fontFamily={C.mono}>{(entry.size / 1000).toFixed(1)}KB</Text>}
                       <Text as="span" fontSize="9px" color="#cbd5e1" ml="auto">{new Date(entry.timestamp).toLocaleTimeString()}</Text>
@@ -86,6 +90,12 @@ export default function NetworkLogPanel({ log, onClear, onClose }) {
                       <HeaderList headers={entry.requestHeaders} />
                       <Text fontSize="10px" fontWeight={700} color="#64748b" textTransform="uppercase" mt={2} mb={1}>Response Headers</Text>
                       <HeaderList headers={entry.responseHeaders} />
+                      {entry.responseBody && (
+                        <Box mt={2}>
+                          <Text fontSize="10px" fontWeight={700} color="#94a3b8" textTransform="uppercase" letterSpacing=".05em" mb={1}>Response body</Text>
+                          <Text as="pre" fontSize="11px" fontFamily={C.mono} color={C.red} whiteSpace="pre-wrap" wordBreak="break-all" bg="#fef2f2" p={2} borderRadius="4px" maxH="200px" overflowY="auto">{entry.responseBody}</Text>
+                        </Box>
+                      )}
                     </Box>
                   )}
                 </Box>
